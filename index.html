@@ -367,7 +367,7 @@ const estAuto = d => d.mode === "Auto personnelle";
 const kmTot = d => num(d.kmA) + num(d.kmR);
 const tdeplAdmis = d => num(d.kmA) > SEUIL_KM || num(d.kmR) > SEUIL_KM;
 const tdepl$ = d => tdeplAdmis(d) ? r2(kmTot(d) / TDEPL_KM * TDEPL_TAUX()) : 0;
-const dep$ = d => estAuto(d) ? r2(kmTot(d) * TAUX_KM) : r2(num(d.avant) + num(d.tps) + num(d.tvq));
+const dep$ = d => estAuto(d) ? r2(kmTot(d) * TAUX_KM) : r2(num(d.avant) + num(d.tps) + num(d.tvq) + (d.mode === "Taxi ou Uber" ? num(d.pourb) : 0));
 const ttp$ = l => r2(num(l.avant) + num(l.tps) + num(l.tvq) + num(l.pourb));
 const nuits = l => Math.max(0, joursEntre(l.arr, l.dep));
 function totEv(ev){
@@ -445,7 +445,7 @@ function renderEv(ev, i){
           ${champ("Trajet", inp(ev.id,"dep",d.id,"trajet",d.trajet,{ph:"Québec → Montréal"}), "large")}
           ${champ("Km aller", inp(ev.id,"dep",d.id,"kmA",d.kmA,{num:true}))}
           ${champ("Km retour", inp(ev.id,"dep",d.id,"kmR",d.kmR,{num:true}))}
-          ${d.mode && !estAuto(d) ? champ("Avant taxes ($)", inp(ev.id,"dep",d.id,"avant",d.avant,{num:true})) + champ("TPS ($)", inp(ev.id,"dep",d.id,"tps",d.tps,{num:true})) + champ("TVQ ($)", inp(ev.id,"dep",d.id,"tvq",d.tvq,{num:true})) : ""}
+          ${d.mode && !estAuto(d) ? champ("Avant taxes ($)", inp(ev.id,"dep",d.id,"avant",d.avant,{num:true})) + champ("TPS ($)", inp(ev.id,"dep",d.id,"tps",d.tps,{num:true})) + champ("TVQ ($)", inp(ev.id,"dep",d.id,"tvq",d.tvq,{num:true})) + (d.mode === "Taxi ou Uber" ? champ("Pourboire ($)", inp(ev.id,"dep",d.id,"pourb",d.pourb,{num:true})) : "") : ""}
         </div>
         ${d.mode && !estAuto(d) ? `<div class="aide" style="margin:4px 0 0;font-size:12px">Les kilomètres servent seulement au calcul du temps de déplacement.</div>` : ""}
         <div class="calc-l" id="o-${d.id}">${txtDep(d)}</div>
@@ -520,6 +520,7 @@ function surSaisie(e){
     if (k === "act") { if (c.ev.act !== "Autres") c.ev.prec = ""; const inf = actInfo(c.ev.act); if (inf && !inf.comite && (c.ev.type === "presentiel" || c.ev.type === "virtuel")) { c.ev.type = ""; c.ev.h = ""; } }
     if (k === "type" && !["virtuel","clerical"].includes(el.value)) c.ev.h = "";
     if (k === "mode" && estAuto(c.o)) { c.o.avant = ""; c.o.tps = ""; c.o.tvq = ""; }
+    if (k === "mode" && c.o.mode !== "Taxi ou Uber") c.o.pourb = "";
     rerenderEv(c.ev, el);
   } else majCalc(c.ev);
   sauver();
@@ -711,12 +712,12 @@ async function construireClasseur(){
   /* --- Dépenses : déplacements --- */
   const LD = [];
   S.ev.forEach((ev, i) => ev.dep.forEach(d => { const a = estAuto(d);
-    LD.push(R => [i+1, isoToUTC(ev.date), ev.act, prec(ev), d.mode, d.trajet || "", num(d.kmA) || null, num(d.kmR) || null, {formula:`G${R}+H${R}`, result: kmTot(d)}, a ? TAUX_KM : null, a ? null : num(d.avant), a ? null : num(d.tps), a ? null : num(d.tvq),
-      a ? {formula:`ROUND(I${R}*J${R},2)`, result: dep$(d)} : {formula:`SUM(K${R}:M${R})`, result: dep$(d)}]); }));
+    LD.push(R => [i+1, isoToUTC(ev.date), ev.act, prec(ev), d.mode, d.trajet || "", num(d.kmA) || null, num(d.kmR) || null, {formula:`G${R}+H${R}`, result: kmTot(d)}, a ? TAUX_KM : null, a ? null : num(d.avant), a ? null : num(d.tps), a ? null : num(d.tvq), d.mode === "Taxi ou Uber" ? num(d.pourb) : null,
+      a ? {formula:`ROUND(I${R}*J${R},2)`, result: dep$(d)} : {formula:`SUM(K${R}:N${R})`, result: dep$(d)}]); }));
   const nonAuto = S.ev.flatMap(ev => ev.dep.filter(d => !estAuto(d)));
-  const fd = feuilleDetail(wd, I, "DÉPENSES – DÉPLACEMENTS", "Auto personnelle : 0,73 $/km (aller + retour). Autres moyens : avant taxes + TPS + TVQ. Le temps de déplacement est payé séparément (feuille Paie – Temps).",
-    ["Év.","Date","Activité ou comité","Précision","Moyen de transport","Trajet","Km aller","Km retour","Km total","Taux ($/km)","Avant taxes ($)","TPS ($)","TVQ ($)","Montant ($)"], [6,12,36,16,16,30,9,9,9,10,12,10,10,13], LD,
-    {11: r2(nonAuto.reduce((t,d) => t + num(d.avant), 0)), 12: r2(nonAuto.reduce((t,d) => t + num(d.tps), 0)), 13: r2(nonAuto.reduce((t,d) => t + num(d.tvq), 0)), 14: r2(T.kmRemb + T.transport)}, {d:[2], m:[11,12,13,14], n:[7,8,9]}, "TOTAL – DÉPLACEMENTS");
+  const fd = feuilleDetail(wd, I, "DÉPENSES – DÉPLACEMENTS", "Auto personnelle : 0,73 $/km (aller + retour). Autres moyens : avant taxes + TPS + TVQ (+ pourboire pour le taxi ou Uber). Le temps de déplacement est payé séparément (feuille Paie – Temps).",
+    ["Év.","Date","Activité ou comité","Précision","Moyen de transport","Trajet","Km aller","Km retour","Km total","Taux ($/km)","Avant taxes ($)","TPS ($)","TVQ ($)","Pourboire ($)","Montant ($)"], [6,12,36,16,16,30,9,9,9,10,12,10,10,11,13], LD,
+    {11: r2(nonAuto.reduce((t,d) => t + num(d.avant), 0)), 12: r2(nonAuto.reduce((t,d) => t + num(d.tps), 0)), 13: r2(nonAuto.reduce((t,d) => t + num(d.tvq), 0)), 14: r2(nonAuto.reduce((t,d) => t + (d.mode === "Taxi ou Uber" ? num(d.pourb) : 0), 0)), 15: r2(T.kmRemb + T.transport)}, {d:[2], m:[11,12,13,14,15], n:[7,8,9]}, "TOTAL – DÉPLACEMENTS");
   for (let R = fd.d1; R < fd.d1 + LD.length; R++) { const c = wd.getCell(R,10); if (typeof c.value === "number") c.numFmt = '0.00 "$"'; }
 
   /* --- Dépenses : logement --- */
@@ -793,8 +794,8 @@ async function construireClasseur(){
     evs.forEach(ev => { const x = totEv(ev); t.k += x.kmRemb; t.tr += x.transport; t.l += x.log; t.r += x.rep; });
     const row = ws.getRow(R);
     row.getCell(1).value = a.n; row.getCell(1).border = bord; row.getCell(1).font = {name:"Arial", size:10};
-    cellM(row.getCell(2), {formula:`SUMIFS(${rgD("N")},${rgD("C")},$A${R},${rgD("E")},"Auto personnelle")`, result: r2(t.k)});
-    cellM(row.getCell(3), {formula:`SUMIFS(${rgD("N")},${rgD("C")},$A${R},${rgD("E")},"<>Auto personnelle")`, result: r2(t.tr)});
+    cellM(row.getCell(2), {formula:`SUMIFS(${rgD("O")},${rgD("C")},$A${R},${rgD("E")},"Auto personnelle")`, result: r2(t.k)});
+    cellM(row.getCell(3), {formula:`SUMIFS(${rgD("O")},${rgD("C")},$A${R},${rgD("E")},"<>Auto personnelle")`, result: r2(t.tr)});
     cellM(row.getCell(4), {formula:`SUMIFS(${rgL("L")},${rgL("E")},$A${R})`, result: r2(t.l)});
     cellM(row.getCell(5), {formula:`SUMIFS(${rgR("K")},${rgR("C")},$A${R})`, result: r2(t.r)});
     cellM(row.getCell(6), {formula:`SUM(B${R}:E${R})`, result: r2(t.k + t.tr + t.l + t.r)}, true);
@@ -818,7 +819,7 @@ async function construireClasseur(){
     ws.mergeCells(R,1,R,3); row.getCell(1).value = `${i+1}. ${ev.date} – ${inf ? inf.c : ""}${ev.desc ? " – " + ev.desc : ""}`; row.getCell(1).font = {name:"Arial", size:10}; row.getCell(1).border = bord;
     cellM(row.getCell(4), {formula:`SUMIFS(${T_}!$K$${ft.d1}:$K$${ft.last},${T_}!$A$${ft.d1}:$A$${ft.last},${i+1})`, result: t.paie});
     cellM(row.getCell(5), {formula:`SUMIFS(${J_}!$K$${fj.d1}:$K$${fj.last},${J_}!$A$${fj.d1}:$A$${fj.last},${i+1})`, result: t.jetons});
-    cellM(row.getCell(6), {formula:`SUMIFS(${rgD("N")},${rgD("A")},${i+1})+SUMIFS(${rgL("L")},${rgL("A")},${i+1})+SUMIFS(${rgR("K")},${rgR("A")},${i+1})`, result: t.depenses});
+    cellM(row.getCell(6), {formula:`SUMIFS(${rgD("O")},${rgD("A")},${i+1})+SUMIFS(${rgL("L")},${rgL("A")},${i+1})+SUMIFS(${rgR("K")},${rgR("A")},${i+1})`, result: t.depenses});
     R++;
   });
   R++;
